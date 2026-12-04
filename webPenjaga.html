@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart Medicine Case – Papan Pemuka Penjaga</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#f3f6f7; --panel:#ffffff; --ink:#14272b; --muted:#5b6f74; --line:#d5dfe1;
+    --blue:#1f6f8b; --green:#2e7d5b; --red:#b3402e; --amber:#a86f00;
+    --green-bg:#e3f2ea; --red-bg:#f9e4e0; --amber-bg:#fbefd0;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#0f1b1e; --panel:#16272b; --ink:#e6f0f2; --muted:#93a9ae; --line:#2a4146;
+      --blue:#6cc0dc; --green:#6fd0a2; --red:#ff8d7a; --amber:#f0bd4d;
+      --green-bg:#17372a; --red-bg:#43201a; --amber-bg:#40320f; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:"Atkinson Hyperlegible",system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:17px;line-height:1.5}
+  header{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:1rem 1.5rem;border-bottom:1px solid var(--line);background:var(--panel)}
+  h1{font-size:1.25rem;margin:0}
+  h2{font-size:1.1rem;margin:0 0 .75rem}
+  main{max-width:1100px;margin:0 auto;padding:1.5rem;display:grid;grid-template-columns:1fr 1fr;gap:2rem}
+  section{min-width:0}
+  .full{grid-column:1/-1}
+  @media(max-width:800px){main{grid-template-columns:1fr}}
+  .hero{display:flex;flex-wrap:wrap;gap:2rem;align-items:flex-end;padding-bottom:1.25rem;border-bottom:1px solid var(--line)}
+  .temp{font-size:3.5rem;font-weight:700;line-height:1}
+  .temp small{font-size:1.25rem;font-weight:400;color:var(--muted)}
+  .pill{display:inline-block;padding:.15rem .7rem;border-radius:99px;font-size:.9rem;font-weight:700}
+  .ok{background:var(--green-bg);color:var(--green)} .bad{background:var(--red-bg);color:var(--red)} .warn{background:var(--amber-bg);color:var(--amber)}
+  .muted{color:var(--muted);font-size:.9rem}
+  label{display:block;font-size:.9rem;color:var(--muted);margin:.5rem 0 .2rem}
+  input{font:inherit;padding:.55rem .7rem;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);width:100%}
+  input:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+  .row{display:grid;grid-template-columns:1fr 1fr;gap:.75rem}
+  button{font:inherit;font-weight:700;padding:.6rem 1.1rem;border:0;border-radius:6px;background:var(--blue);color:#fff;cursor:pointer;margin-top:.9rem}
+  @media (prefers-color-scheme: dark){button{color:#08181c}}
+  button.ghost{background:transparent;color:var(--blue);border:1px solid var(--line);margin:0;padding:.35rem .8rem}
+  button.danger{color:var(--red)}
+  table{width:100%;border-collapse:collapse}
+  th,td{text-align:left;padding:.5rem .4rem;border-bottom:1px solid var(--line);font-size:.95rem}
+  th{color:var(--muted);font-weight:400;font-size:.85rem}
+  .scroll{overflow-x:auto}
+  #login{max-width:380px;margin:12vh auto;padding:0 1.5rem}
+  #msg{color:var(--red);min-height:1.5em}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+
+<div id="login" hidden>
+  <h1>Smart Medicine Case</h1>
+  <p class="muted">Log masuk sebagai penjaga untuk melihat jadual, rekod ubat dan suhu bekas.</p>
+  <label for="em">E-mel</label><input id="em" type="email" autocomplete="username">
+  <label for="pw">Kata laluan</label><input id="pw" type="password" autocomplete="current-password">
+  <button id="btnLogin">Log masuk</button>
+  <p id="msg" role="alert"></p>
+</div>
+
+<div id="app" hidden>
+  <header>
+    <div><h1>Smart Medicine Case</h1><span class="muted" id="who"></span></div>
+    <button class="ghost" id="btnOut">Log keluar</button>
+  </header>
+  <main>
+    <section class="full hero">
+      <div><div class="muted">Suhu dalam bekas</div><div class="temp"><span id="temp">--</span><small> °C</small></div></div>
+      <div><div class="muted">Peranti</div><span id="dev" class="pill warn">menunggu data</span></div>
+      <div><div class="muted">Suhu</div><span id="tstate" class="pill warn">-</span></div>
+      <div class="muted" id="seen"></div>
+    </section>
+
+    <section>
+      <h2>Jadual pengambilan ubat</h2>
+      <div class="scroll"><table>
+        <thead><tr><th>Masa</th><th>Ubat / dos</th><th>Mula</th><th></th></tr></thead>
+        <tbody id="schedBody"></tbody>
+      </table></div>
+      <p class="muted" id="schedEmpty" hidden>Belum ada jadual. Tambah waktu pertama di bawah.</p>
+      <div class="row">
+        <div><label for="sTime">Masa</label><input id="sTime" type="time" value="08:00"></div>
+        <div><label for="sDate">Mula berkuat kuasa</label><input id="sDate" type="date"></div>
+      </div>
+      <label for="sDos">Nama ubat / dos</label><input id="sDos" maxlength="50" placeholder="cth. Metformin 500 mg">
+      <button id="btnAdd">Tambah jadual</button>
+    </section>
+
+    <section>
+      <h2>Tetapan</h2>
+      <label for="pName">Nama pesakit</label><input id="pName" maxlength="50">
+      <label for="tMax">Had suhu maksimum (°C)</label><input id="tMax" type="number" step="0.5" value="35">
+      <p class="muted">Had ini ialah tetapan demonstrasi, bukan arahan simpanan ubat tertentu. Semak label ubat.</p>
+      <button id="btnSave">Simpan tetapan</button>
+      <span id="saved" class="muted" hidden> Disimpan.</span>
+    </section>
+
+    <section>
+      <h2>Rekod pengambilan</h2>
+      <div class="scroll"><table>
+        <thead><tr><th>Tarikh</th><th>Ubat</th><th>Dibuka</th><th>Status</th></tr></thead>
+        <tbody id="logBody"></tbody>
+      </table></div>
+      <p class="muted">“Diambil” bermaksud bekas dibuka dalam tetingkap ±30 minit, bukan bukti ubat ditelan.</p>
+    </section>
+
+    <section>
+      <h2>Amaran terkini</h2>
+      <div class="scroll"><table>
+        <thead><tr><th>Masa</th><th>Jenis</th></tr></thead>
+        <tbody id="alertBody"></tbody>
+      </table></div>
+    </section>
+  </main>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getDatabase, ref, onValue, push, set, remove, update, query, limitToLast } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+
+/* ====== PASTE YOUR FIREBASE WEB APP CONFIG HERE ====== */
+const firebaseConfig = {
+  apiKey: "YOUR_API_KEY",
+  authDomain: "YOUR-PROJECT.firebaseapp.com",
+  databaseURL: "https://YOUR-PROJECT-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "YOUR-PROJECT",
+  appId: "YOUR_APP_ID"
+};
+const DEVICE_ID = "MEDCASE01";
+/* ===================================================== */
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getDatabase(app);
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const base = `devices/${DEVICE_ID}`;
+const fmtTs = ts => new Date(ts * 1000).toLocaleString("ms-MY", { hour12: false });
+
+let status = null, tMax = 35, unsubs = [];
+
+$("sDate").value = new Date().toLocaleDateString("sv-SE");   // YYYY-MM-DD
+
+$("btnLogin").onclick = async () => {
+  $("msg").textContent = "";
+  try { await signInWithEmailAndPassword(auth, $("em").value.trim(), $("pw").value); }
+  catch (e) { $("msg").textContent = "Log masuk gagal: semak e-mel dan kata laluan."; }
+};
+$("btnOut").onclick = () => signOut(auth);
+
+onAuthStateChanged(auth, user => {
+  unsubs.forEach(u => u()); unsubs = [];
+  $("login").hidden = !!user; $("app").hidden = !user;
+  if (!user) return;
+  $("who").textContent = user.email;
+  listen();
+});
+
+function listen() {
+  unsubs.push(onValue(ref(db, `${base}/status`), s => { status = s.val(); renderStatus(); }));
+  unsubs.push(onValue(ref(db, `${base}/config/suhuMax`), s => { if (s.exists()) { tMax = s.val(); $("tMax").value = tMax; renderStatus(); } }));
+  unsubs.push(onValue(ref(db, `users/${auth.currentUser.uid}/patient_name`), s => { if (s.exists()) $("pName").value = s.val(); }));
+
+  unsubs.push(onValue(ref(db, `${base}/schedules`), s => {
+    const rows = []; s.forEach(c => rows.push({ id: c.key, ...c.val() }));
+    rows.sort((a, b) => a.set_time.localeCompare(b.set_time));
+    $("schedEmpty").hidden = rows.length > 0;
+    $("schedBody").innerHTML = rows.map(r =>
+      `<tr><td>${esc(r.set_time)}</td><td>${esc(r.dosName)}</td><td>${esc(r.date)}</td>
+       <td><button class="ghost danger" data-del="${esc(r.id)}">Padam</button></td></tr>`).join("");
+  }));
+
+  unsubs.push(onValue(query(ref(db, `${base}/logs`), limitToLast(30)), s => {
+    const rows = []; s.forEach(c => rows.push(c.val())); rows.reverse();
+    $("logBody").innerHTML = rows.length ? rows.map(r =>
+      `<tr><td>${esc(r.date)}</td><td>${esc(r.dosName)}</td><td>${esc(r.open_time || "-")}</td>
+       <td><span class="pill ${r.rec_status === "taken" ? "ok" : "bad"}">${r.rec_status === "taken" ? "Diambil" : "Terlepas"}</span></td></tr>`).join("")
+      : `<tr><td colspan="4" class="muted">Belum ada rekod.</td></tr>`;
+  }));
+
+  unsubs.push(onValue(query(ref(db, `${base}/alerts`), limitToLast(15)), s => {
+    const rows = []; s.forEach(c => rows.push(c.val())); rows.reverse();
+    $("alertBody").innerHTML = rows.length ? rows.map(r =>
+      `<tr><td>${fmtTs(r.timestamp)}</td><td><span class="pill ${r.jenis_alert === "overheat" ? "warn" : "bad"}">${r.jenis_alert === "overheat" ? "Suhu tinggi" : "Dos terlepas"}</span></td></tr>`).join("")
+      : `<tr><td colspan="2" class="muted">Tiada amaran.</td></tr>`;
+  }));
+}
+
+function renderStatus() {
+  const temp = status?.currentTemp;
+  $("temp").textContent = temp != null ? Number(temp).toFixed(1) : "--";
+  const age = status?.lastSeen ? Math.floor(Date.now() / 1000) - status.lastSeen : null;
+  const online = age != null && age < 40;
+  $("dev").textContent = status ? (online ? "Dalam talian" : "Luar talian") : "menunggu data";
+  $("dev").className = "pill " + (online ? "ok" : status ? "bad" : "warn");
+  $("seen").textContent = status?.lastSeen ? "Kemas kini terakhir: " + fmtTs(status.lastSeen) : "";
+  const hot = temp != null && temp > tMax;
+  $("tstate").textContent = temp == null ? "-" : hot ? `Melebihi had (${tMax} °C)` : "Normal";
+  $("tstate").className = "pill " + (temp == null ? "warn" : hot ? "bad" : "ok");
+}
+setInterval(renderStatus, 10000);
+
+$("schedBody").onclick = e => {
+  const id = e.target.dataset.del;
+  if (id && confirm("Padam jadual ini?")) remove(ref(db, `${base}/schedules/${id}`));
+};
+
+$("btnAdd").onclick = async () => {
+  const set_time = $("sTime").value, date = $("sDate").value, dosName = $("sDos").value.trim();
+  if (!set_time || !date || !dosName) { alert("Lengkapkan masa, tarikh dan nama ubat."); return; }
+  await push(ref(db, `${base}/schedules`), { set_time, date, dosName });
+  $("sDos").value = "";
+};
+
+$("btnSave").onclick = async () => {
+  const v = parseFloat($("tMax").value);
+  if (isNaN(v)) { alert("Masukkan had suhu yang sah."); return; }
+  await set(ref(db, `${base}/config/suhuMax`), v);
+  await update(ref(db, `users/${auth.currentUser.uid}`), {
+    email: auth.currentUser.email, role: "caregiver",
+    patient_name: $("pName").value.trim(), deviceID: DEVICE_ID
+  });
+  $("saved").hidden = false; setTimeout(() => $("saved").hidden = true, 2500);
+};
+</script>
+</body>
+</html>
