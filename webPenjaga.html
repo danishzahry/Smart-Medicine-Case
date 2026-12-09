@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="ms">
 <head>
@@ -33,6 +34,7 @@
   .ok{background:var(--green-bg);color:var(--green)} .bad{background:var(--red-bg);color:var(--red)} .warn{background:var(--amber-bg);color:var(--amber)}
   .muted{color:var(--muted);font-size:.9rem}
   label{display:block;font-size:.9rem;color:var(--muted);margin:.5rem 0 .2rem}
+  select{font:inherit;padding:.55rem .7rem;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);width:100%}
   input{font:inherit;padding:.55rem .7rem;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);width:100%}
   input:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
   .row{display:grid;grid-template-columns:1fr 1fr;gap:.75rem}
@@ -45,19 +47,20 @@
   th{color:var(--muted);font-weight:400;font-size:.85rem}
   .scroll{overflow-x:auto}
   #login{max-width:380px;margin:12vh auto;padding:0 1.5rem}
-  #msg{color:var(--red);min-height:1.5em}
+  #msg,#initErr{color:var(--red);min-height:1.5em}
   [hidden]{display:none!important}
 </style>
 </head>
 <body>
 
-<div id="login" hidden>
+<div id="login">
   <h1>Smart Medicine Case</h1>
   <p class="muted">Log masuk sebagai penjaga untuk melihat jadual, rekod ubat dan suhu bekas.</p>
   <label for="em">E-mel</label><input id="em" type="email" autocomplete="username">
   <label for="pw">Kata laluan</label><input id="pw" type="password" autocomplete="current-password">
-  <button id="btnLogin">Log masuk</button>
+  <button id="btnLogin" onclick="var e=document.getElementById('initErr');if(!e.textContent)e.textContent='Skrip Firebase belum aktif. Jangan buka dari pratonton atau dengan klik dua kali; gunakan http://localhost (npx serve) atau Firebase Hosting, dan semak sambungan internet.'">Log masuk</button>
   <p id="msg" role="alert"></p>
+  <p id="initErr" role="alert"></p>
 </div>
 
 <div id="app" hidden>
@@ -76,7 +79,7 @@
     <section>
       <h2>Jadual pengambilan ubat</h2>
       <div class="scroll"><table>
-        <thead><tr><th>Masa</th><th>Ubat / dos</th><th>Mula</th><th></th></tr></thead>
+        <thead><tr><th>Masa</th><th>Petak</th><th>Ubat / dos</th><th>Mula</th><th></th></tr></thead>
         <tbody id="schedBody"></tbody>
       </table></div>
       <p class="muted" id="schedEmpty" hidden>Belum ada jadual. Tambah waktu pertama di bawah.</p>
@@ -84,6 +87,8 @@
         <div><label for="sTime">Masa</label><input id="sTime" type="time" value="08:00"></div>
         <div><label for="sDate">Mula berkuat kuasa</label><input id="sDate" type="date"></div>
       </div>
+      <label for="sComp">Petak ubat</label>
+      <select id="sComp"><option value="1">Petak 1</option><option value="2">Petak 2</option><option value="3">Petak 3</option><option value="4">Petak 4</option></select>
       <label for="sDos">Nama ubat / dos</label><input id="sDos" maxlength="50" placeholder="cth. Metformin 500 mg">
       <button id="btnAdd">Tambah jadual</button>
     </section>
@@ -100,7 +105,7 @@
     <section>
       <h2>Rekod pengambilan</h2>
       <div class="scroll"><table>
-        <thead><tr><th>Tarikh</th><th>Ubat</th><th>Dibuka</th><th>Status</th></tr></thead>
+        <thead><tr><th>Tarikh</th><th>Petak</th><th>Ubat</th><th>Dibuka</th><th>Status</th></tr></thead>
         <tbody id="logBody"></tbody>
       </table></div>
       <p class="muted">“Diambil” bermaksud bekas dibuka dalam tetingkap ±30 minit, bukan bukti ubat ditelan.</p>
@@ -116,6 +121,17 @@
   </main>
 </div>
 
+<script>
+window.addEventListener("error", function (ev) {
+  document.getElementById("initErr").textContent = "Ralat skrip: " + ev.message;
+});
+setTimeout(function () {
+  if (window.__ok) return;
+  document.getElementById("initErr").textContent = location.protocol === "file:"
+    ? "Halaman dibuka sebagai fail. Jalankan melalui 'npx serve' (localhost) atau Firebase Hosting."
+    : "Firebase gagal dimuat. Semak sambungan internet, ad-blocker dan firebaseConfig.";
+}, 4000);
+</script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -132,12 +148,22 @@ const firebaseConfig = {
   appId: "1:1085275428389:web:64f6d8fcd023398ef411cc",
   measurementId: "G-K1DPBVF7BJ"
 };
+
 const DEVICE_ID = "MEDCASE01";
 /* ===================================================== */
 
-const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
-const db = getDatabase(app);
+let app, auth, db;
+try {
+  app = initializeApp(firebaseConfig);
+  auth = getAuth(app);
+  db = getDatabase(app);
+  window.__ok = true;
+} catch (e) {
+  document.getElementById("initErr").textContent = location.protocol === "file:"
+    ? "Halaman dibuka sebagai fail. Jalankan melalui 'npx serve' (localhost) atau Firebase Hosting."
+    : "Konfigurasi Firebase tidak sah (semak databaseURL): " + e.message;
+  throw e;
+}
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const base = `devices/${DEVICE_ID}`;
@@ -147,11 +173,13 @@ let status = null, tMax = 35, unsubs = [];
 
 $("sDate").value = new Date().toLocaleDateString("sv-SE");   // YYYY-MM-DD
 
+$("initErr").textContent = "";
 $("btnLogin").onclick = async () => {
-  $("msg").textContent = "";
-  try { await signInWithEmailAndPassword(auth, $("em").value.trim(), $("pw").value); }
-  catch (e) { $("msg").textContent = "Log masuk gagal: semak e-mel dan kata laluan."; }
+  $("msg").textContent = "Sedang log masuk…";
+  try { await signInWithEmailAndPassword(auth, $("em").value.trim(), $("pw").value); $("msg").textContent = ""; }
+  catch (e) { console.error(e); $("msg").textContent = "Log masuk gagal (" + (e.code || e.message) + ")."; }
 };
+$("pw").addEventListener("keydown", e => { if (e.key === "Enter") $("btnLogin").click(); });
 $("btnOut").onclick = () => signOut(auth);
 
 onAuthStateChanged(auth, user => {
@@ -172,16 +200,16 @@ function listen() {
     rows.sort((a, b) => a.set_time.localeCompare(b.set_time));
     $("schedEmpty").hidden = rows.length > 0;
     $("schedBody").innerHTML = rows.map(r =>
-      `<tr><td>${esc(r.set_time)}</td><td>${esc(r.dosName)}</td><td>${esc(r.date)}</td>
+      `<tr><td>${esc(r.set_time)}</td><td>${esc(r.compartment || 1)}</td><td>${esc(r.dosName)}</td><td>${esc(r.date)}</td>
        <td><button class="ghost danger" data-del="${esc(r.id)}">Padam</button></td></tr>`).join("");
   }));
 
   unsubs.push(onValue(query(ref(db, `${base}/logs`), limitToLast(30)), s => {
     const rows = []; s.forEach(c => rows.push(c.val())); rows.reverse();
     $("logBody").innerHTML = rows.length ? rows.map(r =>
-      `<tr><td>${esc(r.date)}</td><td>${esc(r.dosName)}</td><td>${esc(r.open_time || "-")}</td>
+      `<tr><td>${esc(r.date)}</td><td>${esc(r.compartment || 1)}</td><td>${esc(r.dosName)}</td><td>${esc(r.open_time || "-")}</td>
        <td><span class="pill ${r.rec_status === "taken" ? "ok" : "bad"}">${r.rec_status === "taken" ? "Diambil" : "Terlepas"}</span></td></tr>`).join("")
-      : `<tr><td colspan="4" class="muted">Belum ada rekod.</td></tr>`;
+      : `<tr><td colspan="5" class="muted">Belum ada rekod.</td></tr>`;
   }));
 
   unsubs.push(onValue(query(ref(db, `${base}/alerts`), limitToLast(15)), s => {
@@ -214,7 +242,7 @@ $("schedBody").onclick = e => {
 $("btnAdd").onclick = async () => {
   const set_time = $("sTime").value, date = $("sDate").value, dosName = $("sDos").value.trim();
   if (!set_time || !date || !dosName) { alert("Lengkapkan masa, tarikh dan nama ubat."); return; }
-  await push(ref(db, `${base}/schedules`), { set_time, date, dosName });
+  await push(ref(db, `${base}/schedules`), { set_time, date, dosName, compartment: Number($("sComp").value) });
   $("sDos").value = "";
 };
 
