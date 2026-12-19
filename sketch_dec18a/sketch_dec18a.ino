@@ -1,22 +1,21 @@
 /*
-  Smart Medicine Case - ESP32 firmware
+  Smart Medicine Case - ESP32 firmware (REST version, no Firebase library needed)
   Libraries (Library Manager):
     - DHT sensor library (Adafruit) + Adafruit Unified Sensor
     - ArduinoJson (v7.x, Benoit Blanchon)
-    - Firebase ESP Client (Mobizt)
   Board: "ESP32 Dev Module"
 */
 #include <Arduino.h>
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
+#include <HTTPClient.h>
 #include <time.h>
 #include <DHT.h>
 #include <ArduinoJson.h>
-#include <Firebase_ESP_Client.h>
-#include <addons/TokenHelper.h>
 
 // ======================= EDIT THESE =======================
-#define WIFI_SSID      "Ricch's"        // must be 2.4 GHz
-#define WIFI_PASSWORD  "Ricchthehesmes"
+#define WIFI_SSID      "AstanaMaulana"        // must be 2.4 GHz
+#define WIFI_PASSWORD  "Astana2026"
 #define API_KEY        "AIzaSyCeOi-2s0WrDe88Gbn_XisF19B1-1_ZB2g"
 #define DATABASE_URL   "hAIzaSyCeOi-2s0WrDe88Gbn_XisF19B1-1_ZB2g"
 #define DEVICE_EMAIL   "medbox@gmail.com"    // Firebase Auth user made for the ESP32
@@ -26,7 +25,7 @@ const char* DEVICE_ID = "MEDCASE01";
 
 // Pins
 #define PIN_DHT        4    // DHT11 DATA
-#define NUM_COMP 4                              // number of medicine compartments
+#define NUM_COMP 4                                  // number of medicine compartments
 const int REED_PINS[NUM_COMP] = {27, 14, 13, 32};   // reed switch i -> GND (INPUT_PULLUP)
 const int LED_PINS[NUM_COMP]  = {26, 18, 19, 23};   // reminder LED i (via 220R)
 #define PIN_LED_TEMP   25   // temperature-warning LED (via 220R)
@@ -36,13 +35,10 @@ const int LED_PINS[NUM_COMP]  = {26, 18, 19, 23};   // reminder LED i (via 220R)
 const int   WINDOW_MIN        = 30;      // +/- 30 min window around schedule time
 const unsigned long TEMP_EVERY_MS     = 10000;   // read DHT11 every 10 s
 const unsigned long HISTORY_EVERY_MS  = 60000;   // store a reading in history every 60 s
-const unsigned long SYNC_EVERY_MS     = 15000;   // re-read schedule + threshold
+const unsigned long SYNC_EVERY_MS     = 20000;   // re-read schedule + threshold
 const int   MAX_SCHED = 16;
 
 DHT dht(PIN_DHT, DHT11);
-FirebaseData fbdo;
-FirebaseAuth auth;
-FirebaseConfig config;
 
 struct Sched {
   String id, setTime, date, dos;
@@ -62,11 +58,91 @@ unsigned long lidChangedAt[NUM_COMP];
 
 unsigned long tTemp = 0, tHist = 0, tSync = 0, tWifi = 0, tCheck = 0;
 
-// ---------- helpers ----------
+// ---------- Firebase Auth (REST) ----------
+String idToken = "", refreshToken = "";
+unsigned long tokenValidUntil = 0;
+bool haveToken = false;
+
+bool httpsPost(const String& url, const char* contentType, const String& body, int& code, String& resp) {
+  WiFiClientSecure client;
+  client.setInsecure();                    // prototype: skips certificate check
+  HTTPClient http;
+  http.setTimeout(10000);
+  if (!http.begin(client, url)) return false;
+  http.addHeader("Content-Type", contentType);
+  code = http.POST(body);
+  resp = (code > 0) ? http.getString() : http.errorToString(code);
+  http.end();
+  return code > 0;
+}
+
+bool storeToken(const String& resp, const char* kId, const char* kRef, const char* kExp) {
+  JsonDocument r;
+  if (deserializeJson(r, resp)) return false;
+  idToken = r[kId].as<String>();
+  refreshToken = r[kRef].as<String>();
+  const char* e = r[kExp] | "3600";
+  long secs = String(e).toInt();
+  if (secs <= 300) secs = 3600;
+  tokenValidUntil = millis() + (unsigned long)(secs - 300) * 1000UL;   // renew 5 min early
+  haveToken = idToken.length() > 0;
+  return haveToken;
+}
+
+bool signIn() {
+  JsonDocument d;
+  d["email"] = DEVICE_EMAIL;
+  d["password"] = DEVICE_PASS;
+  d["returnSecureToken"] = true;
+  String body;
+  serializeJson(d, body);
+  String url = String("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=") + API_KEY;
+  int code = 0; String resp;
+  if (!httpsPost(url, "application/json", body, code, resp) || code != 200) {
+    Serial.printf("Sign-in failed (%d): %s\n", code, resp.c_str());
+    return false;
+  }
+  return storeToken(resp, "idToken", "refreshToken", "expiresIn");
+}
+
+bool refreshIdToken() {
+  String url = String("https://securetoken.googleapis.com/v1/token?key=") + API_KEY;
+  String body = "grant_type=refresh_token&refresh_token=" + refreshToken;
+  int code = 0; String resp;
+  if (!httpsPost(url, "application/x-www-form-urlencoded", body, code, resp) || code != 200) return false;
+  return storeToken(resp, "id_token", "refresh_token", "expires_in");
+}
+
+bool ensureToken() {
+  if (haveToken && (long)(millis() - tokenValidUntil) < 0) return true;
+  if (haveToken && refreshIdToken()) return true;
+  return signIn();
+}
+
+// ---------- Realtime Database (REST) ----------
 String P(const String& p) { return "/devices/" + String(DEVICE_ID) + p; }
 
-bool fbReady() { return WiFi.status() == WL_CONNECTED && Firebase.ready(); }
+// method: "GET", "PUT", "POST", "PATCH". Returns HTTP code (or -1).
+int dbCall(const char* method, const String& path, const String& body, String* resp = nullptr) {
+  if (WiFi.status() != WL_CONNECTED || !ensureToken()) return -1;
+  WiFiClientSecure client;
+  client.setInsecure();
+  HTTPClient http;
+  http.setTimeout(10000);
+  String url = String(DATABASE_URL) + path + ".json?auth=" + idToken;
+  if (!http.begin(client, url)) return -1;
+  http.addHeader("Content-Type", "application/json");
+  int code = (strcmp(method, "GET") == 0) ? http.GET() : http.sendRequest(method, body);
+  String r = (code > 0) ? http.getString() : http.errorToString(code);
+  http.end();
+  if (code < 200 || code >= 300) Serial.printf("DB %s %s -> %d %s\n", method, path.c_str(), code, r.c_str());
+  if (resp) *resp = r;
+  return code;
+}
 
+String toJson(JsonDocument& d) { String s; serializeJson(d, s); return s; }
+
+// ---------- helpers ----------
 bool timeValid() { return time(nullptr) > 1700000000; }
 
 String nowStr(const char* fmt) {
@@ -91,23 +167,21 @@ void updateOutputs() {
 
 // ---------- Firebase writes ----------
 void pushAlert(const char* type) {
-  if (!fbReady()) return;
-  FirebaseJson j;
-  j.set("jenis_alert", type);
-  j.set("timestamp", (int)time(nullptr));
-  Firebase.RTDB.pushJSON(&fbdo, P("/alerts"), &j);
+  JsonDocument d;
+  d["jenis_alert"] = type;
+  d["timestamp"] = (long)time(nullptr);
+  dbCall("POST", P("/alerts"), toJson(d));
 }
 
 void pushDoseLog(const Sched& s, bool taken) {
-  if (!fbReady()) return;
-  FirebaseJson j;
-  j.set("JadualID", s.id);
-  j.set("dosName", s.dos);
-  j.set("compartment", s.comp);
-  j.set("open_time", taken ? nowStr("%H:%M") : String(""));
-  j.set("date", nowStr("%Y-%m-%d"));
-  j.set("rec_status", taken ? "taken" : "missed");
-  Firebase.RTDB.pushJSON(&fbdo, P("/logs"), &j);
+  JsonDocument d;
+  d["JadualID"] = s.id;
+  d["dosName"] = s.dos;
+  d["compartment"] = s.comp;
+  d["open_time"] = taken ? nowStr("%H:%M") : String("");
+  d["date"] = nowStr("%Y-%m-%d");
+  d["rec_status"] = taken ? "taken" : "missed";
+  dbCall("POST", P("/logs"), toJson(d));
 }
 
 void resolveDose(Sched& s, bool taken) {
@@ -121,16 +195,16 @@ void resolveDose(Sched& s, bool taken) {
 
 // ---------- Firebase reads ----------
 void syncFromFirebase() {
-  if (!fbReady()) return;
+  if (WiFi.status() != WL_CONNECTED) return;
+  String r;
 
-  if (Firebase.RTDB.getFloat(&fbdo, P("/config/suhuMax"))) tempMax = fbdo.to<float>();
+  if (dbCall("GET", P("/config/suhuMax"), "", &r) == 200 && r != "null") tempMax = r.toFloat();
 
-  if (Firebase.RTDB.getJSON(&fbdo, P("/schedules"))) {
-    String payload = fbdo.payload();
+  if (dbCall("GET", P("/schedules"), "", &r) == 200) {
     JsonDocument doc;
     Sched fresh[MAX_SCHED];
     int n = 0;
-    if (!deserializeJson(doc, payload) && doc.is<JsonObject>()) {
+    if (!deserializeJson(doc, r) && doc.is<JsonObject>()) {
       for (JsonPair kv : doc.as<JsonObject>()) {
         if (n >= MAX_SCHED) break;
         Sched& s = fresh[n];
@@ -152,18 +226,17 @@ void syncFromFirebase() {
 }
 
 void publishStatus(bool addHistory) {
-  if (!fbReady()) return;
-  FirebaseJson j;
-  j.set("deviceStat", "online");
-  j.set("lastSeen", (int)time(nullptr));
-  if (!isnan(lastTemp)) j.set("currentTemp", lastTemp);
-  Firebase.RTDB.updateNode(&fbdo, P("/status"), &j);
+  JsonDocument d;
+  d["deviceStat"] = "online";
+  d["lastSeen"] = (long)time(nullptr);
+  if (!isnan(lastTemp)) d["currentTemp"] = lastTemp;
+  dbCall("PATCH", P("/status"), toJson(d));
 
   if (addHistory && !isnan(lastTemp)) {
-    FirebaseJson h;
-    h.set("curr_temp", lastTemp);
-    h.set("timestamp", (int)time(nullptr));
-    Firebase.RTDB.pushJSON(&fbdo, P("/readings"), &h);
+    JsonDocument h;
+    h["curr_temp"] = lastTemp;
+    h["timestamp"] = (long)time(nullptr);
+    dbCall("POST", P("/readings"), toJson(h));
   }
 }
 
@@ -243,16 +316,11 @@ void setup() {
   while (!timeValid()) { delay(300); Serial.print("t"); }
   Serial.println("\nTime: " + nowStr("%Y-%m-%d %H:%M:%S"));
 
-  config.api_key = API_KEY;
-  config.database_url = DATABASE_URL;
-  auth.user.email = DEVICE_EMAIL;
-  auth.user.password = DEVICE_PASS;
-  config.token_status_callback = tokenStatusCallback;
-  Firebase.reconnectNetwork(true);
-  Firebase.begin(&config, &auth);
-
-  while (!Firebase.ready()) { delay(300); Serial.print("f"); }
-  Serial.println("\nFirebase ready");
+  while (!signIn()) {                                            // log in as the device user
+    Serial.println("Retrying sign-in in 5 s (check API_KEY, email, password)");
+    delay(5000);
+  }
+  Serial.println("Firebase ready");
   syncFromFirebase();
   checkTemperature();
   publishStatus(true);
