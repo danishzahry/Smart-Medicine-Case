@@ -25,9 +25,9 @@ const char* DEVICE_ID = "MEDCASE01";
 
 // Pins
 #define PIN_DHT        4    // DHT11 DATA
-#define NUM_COMP 4                                  // number of medicine compartments
-const int REED_PINS[NUM_COMP] = {27, 14, 13, 32};   // reed switch i -> GND (INPUT_PULLUP)
-const int LED_PINS[NUM_COMP]  = {26, 18, 19, 23};   // reminder LED i (via 220R)
+#define NUM_COMP 3                                  // number of medicine compartments
+const int REED_PINS[NUM_COMP] = {27, 14, 13};   // reed switch i -> GND (INPUT_PULLUP)
+const int LED_PINS[NUM_COMP]  = {26, 18, 19};   // reminder LED i (via 220R)
 #define PIN_LED_TEMP   25   // temperature-warning LED (via 220R)
 #define PIN_BUZZER     33   // active buzzer
 
