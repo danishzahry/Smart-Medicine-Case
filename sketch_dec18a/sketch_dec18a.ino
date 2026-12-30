@@ -7,6 +7,7 @@
 */
 #include <Arduino.h>
 #include <WiFi.h>
+#include <WiFiMulti.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <time.h>
@@ -17,10 +18,11 @@
 #define WIFI_SSID      "AstanaMaulana"        // must be 2.4 GHz
 #define WIFI_PASSWORD  "Astana2026"
 #define API_KEY        "AIzaSyCeOi-2s0WrDe88Gbn_XisF19B1-1_ZB2g"
-#define DATABASE_URL   "hAIzaSyCeOi-2s0WrDe88Gbn_XisF19B1-1_ZB2g"
+#define DATABASE_URL   "https://smart-medicine-case-c6947-default-rtdb.asia-southeast1.firebasedatabase.app"
 #define DEVICE_EMAIL   "medbox@gmail.com"    // Firebase Auth user made for the ESP32
 #define DEVICE_PASS    "medbox123"
 const char* DEVICE_ID = "MEDCASE01";
+#define WIFI2_SSID     "OPEN_WIFI_NAME"
 // ==========================================================
 
 // Pins
@@ -38,6 +40,7 @@ const unsigned long HISTORY_EVERY_MS  = 60000;   // store a reading in history e
 const unsigned long SYNC_EVERY_MS     = 20000;   // re-read schedule + threshold
 const int   MAX_SCHED = 16;
 
+WiFiMulti wifiMulti;
 DHT dht(PIN_DHT, DHT11);
 
 struct Sched {
@@ -307,10 +310,11 @@ void setup() {
   }
 
   WiFi.mode(WIFI_STA);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  wifiMulti.addAP(WIFI_SSID, WIFI_PASSWORD);        // network with a password
+  if (strlen(WIFI2_SSID) > 0) wifiMulti.addAP(WIFI2_SSID);   // open network, no password
   Serial.print("Connecting WiFi");
-  while (WiFi.status() != WL_CONNECTED) { delay(400); Serial.print("."); }
-  Serial.println(" connected");
+  while (wifiMulti.run() != WL_CONNECTED) { delay(400); Serial.print("."); }
+  Serial.println(" connected to " + WiFi.SSID());
 
   configTime(8 * 3600, 0, "pool.ntp.org", "time.google.com");   // Malaysia UTC+8
   while (!timeValid()) { delay(300); Serial.print("t"); }
@@ -345,6 +349,6 @@ void loop() {
 
   if (WiFi.status() != WL_CONNECTED && now - tWifi >= 10000) {   // auto-reconnect
     tWifi = now;
-    WiFi.reconnect();
+    wifiMulti.run();
   }
 }
