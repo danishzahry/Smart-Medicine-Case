@@ -63,7 +63,7 @@
   <button id="btnLogin" onclick="var e=document.getElementById('initErr');if(!e.textContent)e.textContent='Skrip Firebase belum aktif. Jangan buka dari pratonton atau dengan klik dua kali; gunakan http://localhost (npx serve) atau Firebase Hosting, dan semak sambungan internet.'">Log masuk</button>
   <p id="msg" role="alert"></p>
   <p id="initErr" role="alert"></p>
-  <p class="muted">Versi halaman: v7</p>
+  <p class="muted">Versi halaman: v9</p>
 </div>
 
 <div id="app" hidden>
@@ -123,7 +123,7 @@
       </table></div>
     </section>
   </main>
-  <p class="muted" style="text-align:center;padding-bottom:1.5rem">Versi halaman: v7</p>
+  <p class="muted" style="text-align:center;padding-bottom:1.5rem">Versi halaman: v9 · <span id="dbg">memeriksa…</span></p>
 </div>
 
 <script>
@@ -185,6 +185,11 @@ function fitSchedBox() {                       // sizes the box from the real ro
 }
 window.addEventListener("resize", () => fitSchedBox());
 
+let dbConnected = false, schedTotal = null;
+function renderDbg() {
+  $("dbg").textContent = `pangkalan data: ${dbConnected ? "bersambung" : "TIDAK bersambung"} · laluan: ${base} · jadual dibaca: ${schedTotal ?? "-"}`;
+}
+
 $("sDate").value = new Date().toLocaleDateString("sv-SE");   // YYYY-MM-DD
 
 $("initErr").textContent = "";
@@ -205,14 +210,16 @@ onAuthStateChanged(auth, user => {
 });
 
 function listen() {
+  unsubs.push(onValue(ref(db, ".info/connected"), s => { dbConnected = s.val() === true; renderDbg(); }));
   unsubs.push(onValue(ref(db, `${base}/status`), s => { status = s.val(); renderStatus(); }));
   unsubs.push(onValue(ref(db, `${base}/config/suhuMax`), s => { if (s.exists()) { tMax = s.val(); $("tMax").value = tMax; renderStatus(); } }));
   unsubs.push(onValue(ref(db, `users/${auth.currentUser.uid}/patient_name`), s => { if (s.exists()) $("pName").value = s.val(); }));
 
   unsubs.push(onValue(ref(db, `${base}/schedules`), s => {
-    const rows = []; s.forEach(c => rows.push({ id: c.key, ...c.val() }));
+    const rows = []; s.forEach(c => { rows.push({ id: c.key, ...c.val() }); });
     rows.sort((a, b) => (a.set_time || "").localeCompare(b.set_time || ""));
     $("schedCount").textContent = `(${rows.length} jadual)`;
+    schedTotal = rows.length; renderDbg();
     $("schedEmpty").hidden = rows.length > 0;
     $("schedBody").innerHTML = rows.map(r =>
       `<tr><td>${esc(r.set_time)}</td><td>${esc(r.compartment || 1)}</td><td>${esc(r.dosName)}</td><td>${esc(r.date)}</td>
@@ -221,7 +228,7 @@ function listen() {
   }, err => { $("schedMsg").textContent = "Gagal membaca jadual: " + (err.code || err.message); }));
 
   unsubs.push(onValue(ref(db, `${base}/logs`), s => {
-    const rows = []; s.forEach(c => rows.push(c.val())); rows.reverse();
+    const rows = []; s.forEach(c => { rows.push(c.val()); }); rows.reverse();
     const nTaken = rows.filter(r => r.rec_status === "taken").length;
     $("logCount").textContent = `(${rows.length} rekod: ${nTaken} diambil, ${rows.length - nTaken} terlepas)`;
     $("logBody").innerHTML = rows.length ? rows.map(r =>
@@ -231,7 +238,7 @@ function listen() {
   }));
 
   unsubs.push(onValue(query(ref(db, `${base}/alerts`), limitToLast(15)), s => {
-    const rows = []; s.forEach(c => rows.push(c.val())); rows.reverse();
+    const rows = []; s.forEach(c => { rows.push(c.val()); }); rows.reverse();
     $("alertBody").innerHTML = rows.length ? rows.map(r =>
       `<tr><td>${fmtTs(r.timestamp)}</td><td><span class="pill ${r.jenis_alert === "overheat" ? "warn" : "bad"}">${r.jenis_alert === "overheat" ? "Suhu tinggi" : "Dos terlepas"}</span></td></tr>`).join("")
       : `<tr><td colspan="2" class="muted">Tiada amaran.</td></tr>`;
