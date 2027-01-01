@@ -45,6 +45,9 @@
   th,td{text-align:left;padding:.5rem .4rem;border-bottom:1px solid var(--line);font-size:.95rem}
   th{color:var(--muted);font-weight:400;font-size:.85rem}
   .scroll{overflow-x:auto}
+  .scroll.tall{max-height:420px;overflow:auto}
+  .scroll.tall th{position:sticky;top:0;background:var(--bg)}
+  #schedBox{max-height:155px;border:1px solid var(--line);border-radius:6px;padding:0 .5rem}
   #login{max-width:380px;margin:12vh auto;padding:0 1.5rem}
   #msg,#initErr{color:var(--red);min-height:1.5em}
   [hidden]{display:none!important}
@@ -60,6 +63,7 @@
   <button id="btnLogin" onclick="var e=document.getElementById('initErr');if(!e.textContent)e.textContent='Skrip Firebase belum aktif. Jangan buka dari pratonton atau dengan klik dua kali; gunakan http://localhost (npx serve) atau Firebase Hosting, dan semak sambungan internet.'">Log masuk</button>
   <p id="msg" role="alert"></p>
   <p id="initErr" role="alert"></p>
+  <p class="muted">Versi halaman: v7</p>
 </div>
 
 <div id="app" hidden>
@@ -76,8 +80,8 @@
     </section>
 
     <section>
-      <h2>Jadual pengambilan ubat</h2>
-      <div class="scroll"><table>
+      <h2>Jadual pengambilan ubat <span class="muted" id="schedCount"></span></h2>
+      <div class="scroll tall" id="schedBox"><table>
         <thead><tr><th>Masa</th><th>Petak</th><th>Ubat / dos</th><th>Mula</th><th></th></tr></thead>
         <tbody id="schedBody"></tbody>
       </table></div>
@@ -90,6 +94,7 @@
       <select id="sComp"><option value="1">Petak 1</option><option value="2">Petak 2</option><option value="3">Petak 3</option></select>
       <label for="sDos">Nama ubat / dos</label><input id="sDos" maxlength="50" placeholder="cth. Metformin 500 mg">
       <button id="btnAdd">Tambah jadual</button>
+      <p class="muted" id="schedMsg" role="status"></p>
     </section>
 
     <section>
@@ -102,8 +107,8 @@
     </section>
 
     <section>
-      <h2>Rekod pengambilan</h2>
-      <div class="scroll"><table>
+      <h2>Rekod pengambilan <span class="muted" id="logCount"></span></h2>
+      <div class="scroll tall"><table>
         <thead><tr><th>Tarikh</th><th>Petak</th><th>Ubat</th><th>Dibuka</th><th>Status</th></tr></thead>
         <tbody id="logBody"></tbody>
       </table></div>
@@ -118,6 +123,7 @@
       </table></div>
     </section>
   </main>
+  <p class="muted" style="text-align:center;padding-bottom:1.5rem">Versi halaman: v7</p>
 </div>
 
 <script>
@@ -136,7 +142,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getDatabase, ref, onValue, push, set, remove, update, query, limitToLast } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
-/* ======  WEB APP CONFIG ====== */
+/* ====== PASTE YOUR FIREBASE WEB APP CONFIG HERE ====== */
 const firebaseConfig = {
   apiKey: "AIzaSyCeOi-2s0WrDe88Gbn_XisF19B1-1_ZB2g",
   authDomain: "smart-medicine-case-c6947.firebaseapp.com",
@@ -169,6 +175,16 @@ const fmtTs = ts => new Date(ts * 1000).toLocaleString("ms-MY", { hour12: false 
 
 let status = null, tMax = 35, unsubs = [];
 
+// How many schedule rows to show before the box gets a scrollbar
+const SCHED_ROWS_VISIBLE = 2;
+function fitSchedBox() {                       // sizes the box from the real row height
+  const box = $("schedBox"), first = $("schedBody").rows[0];
+  if (!first) { box.style.maxHeight = "none"; return; }
+  const head = box.querySelector("thead").offsetHeight;
+  box.style.maxHeight = (head + first.offsetHeight * SCHED_ROWS_VISIBLE + 14) + "px";
+}
+window.addEventListener("resize", () => fitSchedBox());
+
 $("sDate").value = new Date().toLocaleDateString("sv-SE");   // YYYY-MM-DD
 
 $("initErr").textContent = "";
@@ -195,15 +211,19 @@ function listen() {
 
   unsubs.push(onValue(ref(db, `${base}/schedules`), s => {
     const rows = []; s.forEach(c => rows.push({ id: c.key, ...c.val() }));
-    rows.sort((a, b) => a.set_time.localeCompare(b.set_time));
+    rows.sort((a, b) => (a.set_time || "").localeCompare(b.set_time || ""));
+    $("schedCount").textContent = `(${rows.length} jadual)`;
     $("schedEmpty").hidden = rows.length > 0;
     $("schedBody").innerHTML = rows.map(r =>
       `<tr><td>${esc(r.set_time)}</td><td>${esc(r.compartment || 1)}</td><td>${esc(r.dosName)}</td><td>${esc(r.date)}</td>
        <td><button class="ghost danger" data-del="${esc(r.id)}">Padam</button></td></tr>`).join("");
-  }));
+    fitSchedBox();
+  }, err => { $("schedMsg").textContent = "Gagal membaca jadual: " + (err.code || err.message); }));
 
-  unsubs.push(onValue(query(ref(db, `${base}/logs`), limitToLast(30)), s => {
+  unsubs.push(onValue(ref(db, `${base}/logs`), s => {
     const rows = []; s.forEach(c => rows.push(c.val())); rows.reverse();
+    const nTaken = rows.filter(r => r.rec_status === "taken").length;
+    $("logCount").textContent = `(${rows.length} rekod: ${nTaken} diambil, ${rows.length - nTaken} terlepas)`;
     $("logBody").innerHTML = rows.length ? rows.map(r =>
       `<tr><td>${esc(r.date)}</td><td>${esc(r.compartment || 1)}</td><td>${esc(r.dosName)}</td><td>${esc(r.open_time || "-")}</td>
        <td><span class="pill ${r.rec_status === "taken" ? "ok" : "bad"}">${r.rec_status === "taken" ? "Diambil" : "Terlepas"}</span></td></tr>`).join("")
@@ -240,8 +260,15 @@ $("schedBody").onclick = e => {
 $("btnAdd").onclick = async () => {
   const set_time = $("sTime").value, date = $("sDate").value, dosName = $("sDos").value.trim();
   if (!set_time || !date || !dosName) { alert("Lengkapkan masa, tarikh dan nama ubat."); return; }
-  await push(ref(db, `${base}/schedules`), { set_time, date, dosName, compartment: Number($("sComp").value) });
-  $("sDos").value = "";
+  $("schedMsg").textContent = "Menyimpan…";
+  try {
+    await push(ref(db, `${base}/schedules`), { set_time, date, dosName, compartment: Number($("sComp").value) });
+    $("sDos").value = "";
+    $("schedMsg").textContent = "Jadual ditambah.";
+  } catch (e) {
+    console.error(e);
+    $("schedMsg").textContent = "Gagal menyimpan jadual: " + (e.code || e.message);
+  }
 };
 
 $("btnSave").onclick = async () => {
